@@ -10,7 +10,7 @@ export const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
 export const uploadURL = import.meta.env.VITE_UPLOAD_URL || '/api/upload'
 
 // 后端服务器地址（开发环境代理用）
-export const apiTarget = import.meta.env.VITE_API_TARGET || 'http://localhost:8080'
+export const apiTarget = import.meta.env.VITE_API_TARGET || 'http://192.168.31.61:8080'
 
 // 环境
 export const isDevelopment = import.meta.env.DEV

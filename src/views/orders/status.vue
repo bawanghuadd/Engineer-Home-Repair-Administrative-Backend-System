@@ -17,6 +17,12 @@
       <el-form-item label="客户姓名">
         <el-input v-model="searchForm.customerName" placeholder="请输入客户姓名" clearable />
       </el-form-item>
+      <el-form-item label="订单类型">
+        <el-select v-model="searchForm.orderType" placeholder="请选择订单类型" clearable>
+          <el-option label="项目型" :value="1" />
+          <el-option label="服务型" :value="2" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="当前状态">
         <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
           <el-option label="待付款" :value="1" />
@@ -30,14 +36,14 @@
           <el-option label="已取消" :value="10" />
         </el-select>
       </el-form-item>
-      <el-form-item label="创建时间">
+      <el-form-item label="预计工期">
         <el-date-picker
           v-model="searchForm.dateRange"
-          type="daterange"
+          type="datetimerange"
           range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          value-format="YYYY-MM-DD"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          value-format="YYYY-MM-DD HH:mm:ss"
         />
       </el-form-item>
     </SearchForm>
@@ -436,7 +442,7 @@
       </el-form>
       <template #footer>
         <el-button type="danger" @click="handleRejectInDialog">驳回</el-button>
-        <el-button type="success" @click="handleApproveInDialog">通过</el-button>
+        <el-button type="success" @click="handleApprove">通过</el-button>
       </template>
     </el-dialog>
     
@@ -492,7 +498,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate, formatMoney, getOrderStatusText, getOrderStatusType } from '@/utils'
-import { getOrdersListByAdmin } from '@/api/order'
+import { getOrdersListByAdmin, auditOrder } from '@/api/order'
 import PageHeader from '@/components/PageHeader.vue'
 import SearchForm from '@/components/SearchForm.vue'
 import OrderTimeline from '@/components/OrderTimeline.vue'
@@ -506,6 +512,7 @@ const selectedOrders = ref([])
 const searchForm = reactive({
   orderNo: '',
   customerName: '',
+  orderType: '',
   status: '',
   dateRange: []
 })
@@ -645,10 +652,10 @@ const mockOrders = [
 const fetchOrderList = async () => {
   loading.value = true
   try {
-    // 构建请求参数
+    // 构建请求参数(符合OrderQueryDTO)
     const requestData = {
-      page: pagination.page,
-      size: pagination.size
+      pageNum: pagination.page,
+      pageSize: pagination.size
     }
     
     // 添加筛选条件(只添加有值的字段)
@@ -658,14 +665,17 @@ const fetchOrderList = async () => {
     if (searchForm.customerName) {
       requestData.customerName = searchForm.customerName
     }
+    if (searchForm.orderType) {
+      requestData.orderType = searchForm.orderType
+    }
     if (searchForm.status) {
       requestData.status = searchForm.status
     }
     
-    // 处理日期范围
+    // 处理预计工期日期范围
     if (searchForm.dateRange && searchForm.dateRange.length === 2) {
-      requestData.startDate = searchForm.dateRange[0]
-      requestData.endDate = searchForm.dateRange[1]
+      requestData.estimatedDurationStart = searchForm.dateRange[0]
+      requestData.estimatedDurationEnd = searchForm.dateRange[1]
     }
     
     console.log('请求参数:', requestData)
@@ -697,6 +707,7 @@ const handleReset = () => {
   Object.assign(searchForm, {
     orderNo: '',
     customerName: '',
+    orderType: '',
     status: '',
     dateRange: []
   })
@@ -845,21 +856,45 @@ const handleReviewCompletion = (row) => {
 }
 
 // 对话框中点击通过
-const handleApproveInDialog = async () => {
-  if (!reviewForm.comment) {
+// const handleApproveInDialog = async () => {
+//   if (!reviewForm.comment) {
+//     ElMessage.warning('请填写审核意见')
+//     return
+//   }
+  
+//   try {
+
+//     await new Promise(resolve => setTimeout(resolve, 500))
+//     ElMessage.success('审核通过')
+//     reviewDialogVisible.value = false
+//     fetchOrderList()
+//   } catch (error) {
+//     ElMessage.error('操作失败')
+//   }
+// }
+
+const handleApprove = async () => {
+  if  (!reviewForm.comment) {
     ElMessage.warning('请填写审核意见')
     return
   }
-  
   try {
-    await new Promise(resolve => setTimeout(resolve, 500))
-    ElMessage.success('审核通过')
-    reviewDialogVisible.value = false
-    fetchOrderList()
+    const response = await auditOrder(currentOrder.value.id, {
+      auditResult: 1,
+      auditRemark: reviewForm.comment
+    })
+    if (response.code === 200) {
+      ElMessage.success('审核通过')
+      reviewDialogVisible.value = false
+      fetchOrderList()
+    }
   } catch (error) {
-    ElMessage.error('操作失败')
+    console.error('审核失败:', error)
+    ElMessage.error(' 审核失败')
   }
 }
+
+
 
 // 对话框中点击驳回
 const handleRejectInDialog = async () => {
@@ -869,12 +904,19 @@ const handleRejectInDialog = async () => {
   }
   
   try {
-    await new Promise(resolve => setTimeout(resolve, 500))
-    ElMessage.success('已驳回')
-    reviewDialogVisible.value = false
-    fetchOrderList()
+    // await new Promise(resolve => setTimeout(resolve, 500))
+    const response = await auditOrder(currentOrder.value.id, {
+      auditResult: 2,
+      auditRemark: reviewForm.comment
+    })
+    if (response.code === 200) {
+      ElMessage.success('已驳回')
+      reviewDialogVisible.value = false
+      fetchOrderList()
+    }
   } catch (error) {
-    ElMessage.error('操作失败')
+    console.error('驳回失败:', error)
+    ElMessage.error(' 驳回失败')
   }
 }
 

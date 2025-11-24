@@ -17,6 +17,12 @@
       <el-form-item label="客户姓名">
         <el-input v-model="searchForm.customerName" placeholder="请输入客户姓名" clearable />
       </el-form-item>
+      <el-form-item label="订单类型">
+        <el-select v-model="searchForm.orderType" placeholder="请选择订单类型" clearable>
+          <el-option label="项目型" :value="1" />
+          <el-option label="服务型" :value="2" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="订单状态">
         <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
           <el-option label="待付款" :value="1" />
@@ -30,14 +36,14 @@
           <el-option label="已取消" :value="10" />
         </el-select>
       </el-form-item>
-      <el-form-item label="创建时间">
+      <el-form-item label="预计工期">
         <el-date-picker
           v-model="searchForm.dateRange"
-          type="daterange"
+          type="datetimerange"
           range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          value-format="YYYY-MM-DD"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          value-format="YYYY-MM-DD HH:mm:ss"
         />
       </el-form-item>
     </SearchForm>
@@ -243,7 +249,7 @@ import { formatDate, formatMoney, getOrderStatusText, getOrderStatusType } from 
 import PageHeader from '@/components/PageHeader.vue'
 import SearchForm from '@/components/SearchForm.vue'
 import OrderTimeline from '@/components/OrderTimeline.vue'
-import { getOrdersListByAdmin } from '@/api/order'
+import { getOrdersListByAdmin, getEngineerOrderDetail } from '@/api/order'
 
 const router = useRouter()
 
@@ -254,6 +260,7 @@ const selectedOrders = ref([])
 const searchForm = reactive({
   orderNo: '',
   customerName: '',
+  orderType: '',
   status: '',
   dateRange: []
 })
@@ -345,10 +352,10 @@ const mockOrders = [
 const fetchOrderList = async () => {
   loading.value = true
   try {
-    // 构建请求参数
+    // 构建请求参数(符合OrderQueryDTO)
     const requestData = {
-      page: pagination.page,
-      size: pagination.size
+      pageNum: pagination.page,
+      pageSize: pagination.size
     }
     
     // 添加筛选条件(只添加有值的字段)
@@ -358,14 +365,17 @@ const fetchOrderList = async () => {
     if (searchForm.customerName) {
       requestData.customerName = searchForm.customerName
     }
+    if (searchForm.orderType) {
+      requestData.orderType = searchForm.orderType
+    }
     if (searchForm.status) {
       requestData.status = searchForm.status
     }
     
-    // 处理日期范围
+    // 处理预计工期日期范围
     if (searchForm.dateRange && searchForm.dateRange.length === 2) {
-      requestData.startDate = searchForm.dateRange[0]
-      requestData.endDate = searchForm.dateRange[1]
+      requestData.estimatedDurationStart = searchForm.dateRange[0]
+      requestData.estimatedDurationEnd = searchForm.dateRange[1]
     }
     
     console.log('请求参数:', requestData)
@@ -397,6 +407,7 @@ const handleReset = () => {
   Object.assign(searchForm, {
     orderNo: '',
     customerName: '',
+    orderType: '',
     status: '',
     dateRange: []
   })
@@ -411,23 +422,55 @@ const handleView = (row) => {
   router.push(`/orders/detail/${row.id}`)
 }
 
-const handleViewStatus = (row) => {
-  currentOrder.value = {
-    ...row,
-    // 模拟状态时间数据，实际应该从后端获取
-    statusTimes: {
-      quoteReviewTime: row.createTime,
-      paymentTime: row.status === 'pending_payment' ? null : row.createTime,
-      paidTime: row.status === 'paid' ? row.createTime : null,
-      pendingTime: row.status === 'pending' ? row.createTime : null,
-      acceptingTime: row.status === 'accepting' ? row.createTime : null,
-      communicatingTime: row.status === 'communicating' ? row.createTime : null,
-      processingTime: row.status === 'processing' ? row.createTime : null,
-      reviewTime: row.status === 'pending_review' ? row.createTime : null,
-      completedTime: row.status === 'completed' ? row.createTime : null
+const handleViewStatus = async (row) => {
+  try {
+    loading.value = true
+    // 调用API获取订单详情
+    const response = await getEngineerOrderDetail(row.id)
+    
+    if (response.code === 200 && response.data) {
+      const orderDetail = response.data
+      currentOrder.value = {
+        ...orderDetail,
+        // 从后端返回的数据中提取状态时间
+        statusTimes: {
+          quoteReviewTime: orderDetail.quoteReviewTime || orderDetail.createTime,
+          paymentTime: orderDetail.paymentTime,
+          paidTime: orderDetail.paidTime,
+          pendingTime: orderDetail.pendingTime,
+          acceptingTime: orderDetail.acceptingTime,
+          communicatingTime: orderDetail.communicatingTime,
+          processingTime: orderDetail.processingTime,
+          reviewTime: orderDetail.reviewTime,
+          completedTime: orderDetail.completedTime || orderDetail.completedAt
+        }
+      }
+      statusDialogVisible.value = true
+    } else {
+      ElMessage.error('获取订单详情失败')
     }
+  } catch (error) {
+    console.error('获取订单详情失败:', error)
+    ElMessage.error('获取订单详情失败')
+    // 如果API调用失败，使用列表中的数据作为备用
+    currentOrder.value = {
+      ...row,
+      statusTimes: {
+        quoteReviewTime: row.createTime,
+        paymentTime: row.status === 'pending_payment' ? null : row.createTime,
+        paidTime: row.status === 'paid' ? row.createTime : null,
+        pendingTime: row.status === 'pending' ? row.createTime : null,
+        acceptingTime: row.status === 'accepting' ? row.createTime : null,
+        communicatingTime: row.status === 'communicating' ? row.createTime : null,
+        processingTime: row.status === 'processing' ? row.createTime : null,
+        reviewTime: row.status === 'pending_review' ? row.createTime : null,
+        completedTime: row.status === 'completed' ? row.createTime : null
+      }
+    }
+    statusDialogVisible.value = true
+  } finally {
+    loading.value = false
   }
-  statusDialogVisible.value = true
 }
 
 const handleAssign = (row) => {
